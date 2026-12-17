@@ -1,0 +1,12 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.5",
+  "resource_changes": [
+    { "address": "azurerm_resource_group.rg", "mode": "managed", "type": "azurerm_resource_group", "name": "rg",
+      "change": { "actions": ["create"], "before": null, "after": { "name": "rg-dev" } } },
+    { "address": "azurerm_key_vault.kv", "mode": "managed", "type": "azurerm_key_vault", "name": "kv",
+      "change": { "actions": ["create"], "before": null, "after": { "purge_protection_enabled": true } } },
+    { "address": "azurerm_storage_account.sa", "mode": "managed", "type": "azurerm_storage_account", "name": "sa",
+      "change": { "actions": ["no-op"], "before": { "name": "sa" }, "after": { "name": "sa" } } }
+  ]
+}
