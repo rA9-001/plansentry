@@ -6,7 +6,7 @@
 #     repositories:
 #       - repository: plansentry
 #         type: github
-#         name: OWNER/plansentry           # TODO: replace OWNER
+#         name: rA9-001/plansentry
 #         endpoint: my-github-connection   # any GitHub service connection
 #         ref: refs/tags/v0.1.0
 #
@@ -38,7 +38,7 @@ steps:
       set -euo pipefail
       dir="$AGENT_TEMPDIRECTORY/plansentry-bin"
       mkdir -p "$dir"
-      curl -fsSL --retry 3 https://raw.githubusercontent.com/OWNER/plansentry/${{ parameters.version }}/scripts/install.sh -o "$dir/install.sh"  # TODO: replace OWNER
+      curl -fsSL --retry 3 https://raw.githubusercontent.com/rA9-001/plansentry/${{ parameters.version }}/scripts/install.sh -o "$dir/install.sh"
       bash "$dir/install.sh" "$dir" "${{ parameters.version }}" > /dev/null
       if command -v cygpath >/dev/null; then dir="$(cygpath -w "$dir")"; fi
       echo "##vso[task.prependpath]$dir"

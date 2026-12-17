@@ -58,7 +58,7 @@ Exit codes: `0` OK, `1` error, `2` risky changes found.
 
 ```yaml
 - run: terraform plan -out tfplan
-- uses: OWNER/plansentry@v0.1.0
+- uses: rA9-001/plansentry@v0.1.0
   with:
     plan: tfplan               # binary plan or `terraform show -json` output
     # fail-on: high            # critical | high | medium | low | info | never
@@ -76,7 +76,7 @@ resources:
   repositories:
     - repository: plansentry
       type: github
-      name: OWNER/plansentry
+      name: rA9-001/plansentry
       endpoint: my-github-connection   # any GitHub service connection
       ref: refs/tags/v0.1.0
 

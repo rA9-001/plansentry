@@ -5,7 +5,7 @@
 # always gets the matching binary). Falls back to building from source if no release asset exists.
 set -euo pipefail
 
-REPO="${PLANSENTRY_REPO:-OWNER/plansentry}"   # TODO: replace OWNER once the GitHub repo exists
+REPO="${PLANSENTRY_REPO:-rA9-001/plansentry}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dir="$1"
 version="${2:-}"
