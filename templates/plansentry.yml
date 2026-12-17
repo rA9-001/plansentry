@@ -1,0 +1,58 @@
+# Azure DevOps step template: review a Terraform/OpenTofu plan with plansentry.
+#
+# Add to an existing azure-pipelines.yml:
+#
+#   resources:
+#     repositories:
+#       - repository: plansentry
+#         type: github
+#         name: OWNER/plansentry           # TODO: replace OWNER
+#         endpoint: my-github-connection   # any GitHub service connection
+#         ref: refs/tags/v0.1.0
+#
+#   steps:
+#     - script: terraform plan -out tfplan
+#     - template: templates/plansentry.yml@plansentry
+#       parameters:
+#         plan: tfplan
+#
+parameters:
+  - name: plan
+    type: string
+  - name: workingDirectory
+    type: string
+    default: $(System.DefaultWorkingDirectory)
+  - name: failOn
+    type: string
+    default: high
+    values: [critical, high, medium, low, info, never]
+  - name: args
+    type: string
+    default: ''
+  - name: version
+    type: string
+    default: v0.1.0   # keep in sync with the release; bumped by the release process
+
+steps:
+  - bash: |
+      set -euo pipefail
+      dir="$AGENT_TEMPDIRECTORY/plansentry-bin"
+      mkdir -p "$dir"
+      curl -fsSL --retry 3 https://raw.githubusercontent.com/OWNER/plansentry/${{ parameters.version }}/scripts/install.sh -o "$dir/install.sh"  # TODO: replace OWNER
+      bash "$dir/install.sh" "$dir" "${{ parameters.version }}" > /dev/null
+      if command -v cygpath >/dev/null; then dir="$(cygpath -w "$dir")"; fi
+      echo "##vso[task.prependpath]$dir"
+    displayName: Install plansentry
+
+  - bash: |
+      set -uo pipefail
+      summary="$AGENT_TEMPDIRECTORY/plansentry.md"
+      plansentry "$PLAN" --format markdown --fail-on never $ARGS > "$summary"
+      echo "##vso[task.uploadsummary]$summary"
+      plansentry "$PLAN" --format azure --fail-on "$FAIL_ON" $ARGS
+    displayName: Review Terraform plan
+    workingDirectory: ${{ parameters.workingDirectory }}
+    env:
+      PLAN: ${{ parameters.plan }}
+      FAIL_ON: ${{ parameters.failOn }}
+      ARGS: ${{ parameters.args }}

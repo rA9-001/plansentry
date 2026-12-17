@@ -1,0 +1,43 @@
+name: plansentry
+description: Flag risky changes (data loss, outages, internet exposure, privilege) in Terraform/OpenTofu plans
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  plan:
+    description: Plan JSON from `terraform show -json`, or a binary plan file (terraform/tofu must then be on PATH)
+    required: true
+  working-directory:
+    description: Directory to run in (the initialized Terraform directory when passing a binary plan)
+    default: .
+  fail-on:
+    description: Fail the step on findings at or above this severity (critical, high, medium, low, info, never)
+    default: high
+  args:
+    description: Extra arguments, e.g. "--ignore-address module.sandbox --ignore-rule destroy"
+    default: ''
+  version:
+    description: Release to use (e.g. v0.1.0). Defaults to the version of the action itself.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install plansentry
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh" "$RUNNER_TEMP/plansentry-bin" "$VERSION" >> "$GITHUB_PATH"
+
+    - name: Review Terraform plan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PLAN: ${{ inputs.plan }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        ARGS: ${{ inputs.args }}
+      run: |
+        # Report table on the run's summary page, then inline annotations + pass/fail.
+        plansentry "$PLAN" --format markdown --fail-on never $ARGS >> "$GITHUB_STEP_SUMMARY"
+        plansentry "$PLAN" --format github --fail-on "$FAIL_ON" $ARGS

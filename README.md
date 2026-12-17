@@ -52,41 +52,52 @@ HIGH      azurerm_public_ip.lb
 
 Exit codes: `0` OK, `1` error, `2` risky changes found.
 
-## CI
-
-### Azure DevOps
-
-```yaml
-- script: |
-    terraform show -json tfplan > plan.json
-    plansentry plan.json --format azure
-  displayName: Review Terraform plan
-```
-
-Findings appear as pipeline errors/warnings, and the step fails on `high`/`critical`.
-To show the report on the run's summary page as well:
-
-```yaml
-- script: |
-    plansentry plan.json --format markdown --fail-on never > $(Agent.TempDirectory)/plansentry.md
-    echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/plansentry.md"
-  displayName: Plan review summary
-```
+## Add it to your pipeline (one step)
 
 ### GitHub Actions
 
 ```yaml
-- name: Review Terraform plan
-  run: |
-    terraform show -json tfplan > plan.json
-    plansentry plan.json --format markdown --fail-on never >> "$GITHUB_STEP_SUMMARY"
-    plansentry plan.json --format github
+- run: terraform plan -out tfplan
+- uses: OWNER/plansentry@v0.1.0
+  with:
+    plan: tfplan               # binary plan or `terraform show -json` output
+    # fail-on: high            # critical | high | medium | low | info | never
+    # args: --ignore-address module.sandbox
 ```
 
-## Install
+You get inline annotations, a report table on the run summary page, and the step fails on high/critical findings.
+
+### Azure DevOps
+
+Reference this repo once, then use the template like an import:
+
+```yaml
+resources:
+  repositories:
+    - repository: plansentry
+      type: github
+      name: OWNER/plansentry
+      endpoint: my-github-connection   # any GitHub service connection
+      ref: refs/tags/v0.1.0
+
+steps:
+  - script: terraform plan -out tfplan
+  - template: templates/plansentry.yml@plansentry
+    parameters:
+      plan: tfplan
+      # failOn: high
+```
+
+Findings appear as pipeline errors/warnings, a report is added to the run's **Extensions** summary tab, and the step fails on high/critical findings.
+
+### Anywhere else
+
+`plansentry plan.json --format json` gives you machine-readable output for any CI system or script.
+
+## Install locally
 
 ```sh
-cargo install --path .
+cargo install --path .          # or download a binary from Releases
 ```
 
 ## Rules
@@ -106,4 +117,5 @@ Rules are plain Rust functions in `src/rules/`; each gets one resource change
 - More Azure coverage: AKS (public API server, local accounts), App Service (HTTPS-only, TLS), SQL (TDE, auditing), Private Endpoint removal
 - `azapi_resource` support
 - AWS and GCP rule packs
-- Prebuilt binaries + a GitHub Action / Azure DevOps task
+- Post/update a PR comment from the Action and the Azure DevOps template
+- Publish to crates.io and the GitHub Marketplace
