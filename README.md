@@ -168,6 +168,12 @@ fixture in `tests/fixtures/`.
 - Deployment stacks (`az stack ... what-if`) and management-group/tenant scope templates
 - AWS and GCP rule packs
 
+## Releasing
+
+Bump `version` in `Cargo.toml` and push to `main`: the release workflow builds Linux, macOS and
+Windows binaries and publishes release `vX.Y.Z` automatically. Then update the default `version`
+in the pipeline templates (`templates/*.yml`) to the new tag.
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
