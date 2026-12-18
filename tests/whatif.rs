@@ -85,3 +85,15 @@ fn cli_reviews_whatif_output() {
     assert!(md.contains("Bicep/ARM what-if review"));
     assert!(md.contains("1 what-if noise change(s) hidden"));
 }
+
+#[test]
+fn reviews_potential_changes_and_diagnostics() {
+    let r = analyze(&load("whatif_potential.json"), &Options::default());
+    assert_eq!(r.summary.delete, 1);
+    let kv = find(&r, "destroy-stateful", &addr("Microsoft.KeyVault/vaults/kv-shared")).expect("potential delete is reviewed");
+    assert_eq!(kv.severity, Critical);
+    assert!(kv.message.ends_with("(potential change: what-if could not fully evaluate it)"));
+    let diag = r.findings.iter().find(|f| f.rule == "whatif-diagnostic").expect("diagnostic reported");
+    assert_eq!(diag.severity, Low);
+    assert!(diag.message.contains("NestedDeploymentShortCircuited"));
+}

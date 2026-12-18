@@ -21,6 +21,17 @@ pub struct ChangeSet {
     pub changes: Vec<ResourceChange>,
     /// What-if `Modify` results dropped as noise (no real effect).
     pub noise: usize,
+    /// Warnings what-if itself reported about its prediction.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Diagnostic {
+    /// `Error`, `Warning` or `Info`.
+    pub level: String,
+    pub code: String,
+    pub message: String,
+    pub target: Option<String>,
 }
 
 pub fn parse(bytes: &[u8], kind: InputKind, keep_noise: bool) -> anyhow::Result<ChangeSet> {

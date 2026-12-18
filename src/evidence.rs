@@ -32,7 +32,7 @@ pub const METRICS: &[MetricSpec] = &[
     m("Microsoft.DBforMySQL/flexibleServers", "active_connections", "Maximum", "active connections"),
     m("Microsoft.DocumentDB/databaseAccounts", "TotalRequests", "Count", "requests"),
     m("Microsoft.Cache/redis", "connectedclients", "Maximum", "connected clients"),
-    m("Microsoft.KeyVault/vaults", "ServiceApiHit", "Total", "API requests"),
+    m("Microsoft.KeyVault/vaults", "ServiceApiHit", "Count", "API requests"),
     m("Microsoft.Web/sites", "Requests", "Total", "requests"),
     m("Microsoft.ApiManagement/service", "Requests", "Total", "API requests"),
     m("Microsoft.Network/publicIPAddresses", "ByteCount", "Total", "of traffic"),
@@ -224,16 +224,16 @@ fn az_token(endpoint: &str) -> anyhow::Result<String> {
     Ok(token)
 }
 
-impl UsageSource for AzureMonitor {
-    fn usage(&self, resource_id: &str, spec: &MetricSpec, days: u32) -> Result<(f64, String), String> {
-        let end = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+impl AzureMonitor {
+    fn query(&self, resource_id: &str, spec: &MetricSpec, days: u32, aggregation: Option<&str>) -> Result<Value, (u16, String)> {
+        let end = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| (0, e.to_string()))?.as_secs();
         let start = end - u64::from(days) * 86_400;
+        let aggregation = aggregation.map(|a| format!("&aggregation={a}")).unwrap_or_default();
         let url = format!(
-            "{}{}/providers/Microsoft.Insights/metrics?api-version=2023-10-01&metricnames={}&aggregation={}&interval=P1D&timespan={}/{}",
+            "{}{}/providers/Microsoft.Insights/metrics?api-version=2023-10-01&metricnames={}{aggregation}&interval=P1D&timespan={}/{}",
             self.endpoint,
             resource_id.replace(' ', "%20"),
             spec.metric.replace(' ', "%20"),
-            spec.aggregation,
             iso_utc(start),
             iso_utc(end)
         );
@@ -242,13 +242,25 @@ impl UsageSource for AzureMonitor {
             .get(&url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .call()
-            .map_err(|e| e.to_string())?;
-        let status = resp.status();
-        let body: Value = resp.body_mut().read_json().map_err(|e| format!("HTTP {status}: {e}"))?;
-        if !status.is_success() {
+            .map_err(|e| (0, e.to_string()))?;
+        let status = resp.status().as_u16();
+        let body: Value = resp.body_mut().read_json().map_err(|e| (status, format!("HTTP {status}: {e}")))?;
+        if !(200..300).contains(&status) {
             let msg = body.pointer("/error/message").and_then(Value::as_str).unwrap_or("request failed");
-            return Err(format!("HTTP {}: {msg}", status.as_u16()));
+            return Err((status, format!("HTTP {status}: {msg}")));
         }
+        Ok(body)
+    }
+}
+
+impl UsageSource for AzureMonitor {
+    fn usage(&self, resource_id: &str, spec: &MetricSpec, days: u32) -> Result<(f64, String), String> {
+        let body = match self.query(resource_id, spec, days, Some(spec.aggregation)) {
+            Ok(body) => body,
+            // Unsupported aggregation for this metric: retry with its default one.
+            Err((400, _)) => self.query(resource_id, spec, days, None).map_err(|(_, e)| e)?,
+            Err((_, e)) => return Err(e),
+        };
         parse_metrics(&body, spec)
     }
 }
@@ -263,16 +275,22 @@ pub fn parse_metrics(body: &Value, spec: &MetricSpec) -> Result<(f64, String), S
         return Err(msg.to_string());
     }
     let unit = metric.get("unit").and_then(Value::as_str).unwrap_or("Count").to_string();
-    let key = spec.aggregation.to_ascii_lowercase();
-    let points = metric
+    let points: Vec<&Value> = metric
         .get("timeseries")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|ts| ts.get("data").and_then(Value::as_array))
         .flatten()
-        .filter_map(|p| p.get(&key).and_then(Value::as_f64));
-    let value = if spec.aggregation == "Maximum" { points.fold(0.0, f64::max) } else { points.sum() };
+        .collect();
+    // Use the requested aggregation, or whichever one the API returned instead.
+    let wanted = spec.aggregation.to_ascii_lowercase();
+    let key = [wanted.as_str(), "total", "count", "maximum", "average"]
+        .into_iter()
+        .find(|k| points.iter().any(|p| p.get(*k).is_some_and(Value::is_number)))
+        .unwrap_or(&wanted);
+    let values = points.iter().filter_map(|p| p.get(key).and_then(Value::as_f64));
+    let value = if matches!(key, "maximum" | "average") { values.fold(0.0, f64::max) } else { values.sum() };
     Ok((value, unit))
 }
 
@@ -311,6 +329,11 @@ mod tests {
         let body = json!({"value": [{"name": {"value": "Transactions"}, "unit": "Count", "errorCode": "Success",
             "timeseries": [{"data": [{"timeStamp": "t1", "total": 1000.0}, {"timeStamp": "t2"}, {"timeStamp": "t3", "total": 234.0}]}]}]});
         assert_eq!(parse_metrics(&body, spec).unwrap(), (1234.0, "Count".to_string()));
+
+        // The API answered with a different aggregation than requested.
+        let kv = metric_for("Microsoft.KeyVault/vaults").unwrap();
+        let body = json!({"value": [{"unit": "Count", "timeseries": [{"data": [{"total": 5.0}, {"total": 7.0}]}]}]});
+        assert_eq!(parse_metrics(&body, kv).unwrap().0, 12.0);
 
         let redis = metric_for("Microsoft.Cache/redis").unwrap();
         let body = json!({"value": [{"unit": "Count", "timeseries": [{"data": [{"maximum": 3.0}, {"maximum": 12.0}]}]}]});

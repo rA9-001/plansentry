@@ -2,6 +2,13 @@
 name = "plansentry"
 version = "0.1.0"
 edition = "2024"
+description = "Flags risky infrastructure changes (data loss, outages, internet exposure, privilege) in Bicep what-if results and Terraform plans, with real Azure usage evidence"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rA9-001/plansentry"
+readme = "README.md"
+keywords = ["bicep", "terraform", "azure", "devops", "security"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["tests/", ".github/"]
 
 [dependencies]
 anyhow = "1.0.105"

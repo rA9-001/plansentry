@@ -72,8 +72,34 @@ pub fn analyze_with_evidence(set: &ChangeSet, opts: &Options, usage: Option<(&dy
         if opts.ignore_addresses.iter().any(|p| address_matches(&rc.address, p)) {
             continue;
         }
+        let first_new = findings.len();
         for rule in &rules {
             (rule.check)(rc, &mut findings);
+        }
+        if rc.potential {
+            for f in &mut findings[first_new..] {
+                f.message.push_str(" (potential change: what-if could not fully evaluate it)");
+            }
+        }
+    }
+
+    // What-if's own warnings about its prediction.
+    if !opts.ignore_rules.iter().any(|i| i == "whatif-diagnostic") {
+        for d in &set.diagnostics {
+            let severity = match d.level.to_ascii_lowercase().as_str() {
+                "error" => Severity::Medium,
+                "warning" => Severity::Low,
+                _ => Severity::Info,
+            };
+            findings.push(Finding {
+                rule: "whatif-diagnostic",
+                severity,
+                address: d.target.clone().unwrap_or_else(|| "what-if".into()),
+                resource_type: "diagnostic".into(),
+                resource_id: None,
+                message: format!("what-if {}: {} ({})", d.level.to_ascii_lowercase(), d.message, d.code),
+                evidence: None,
+            });
         }
     }
 

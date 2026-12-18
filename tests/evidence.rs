@@ -53,8 +53,9 @@ fn usage_failures_change_nothing() {
     assert!(r.evidence.unwrap().error.unwrap().contains("403"));
 }
 
-/// Minimal stand-in for the Azure Monitor metrics API.
-fn mock_azure_monitor() -> (String, Arc<Mutex<Vec<String>>>) {
+/// Minimal stand-in for the Azure Monitor metrics API. `reply` maps a request path
+/// to (status, JSON body).
+fn mock_azure_monitor(reply: fn(&str) -> (u16, String)) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -72,14 +73,11 @@ fn mock_azure_monitor() -> (String, Arc<Mutex<Vec<String>>>) {
             }
             let req = String::from_utf8_lossy(&buf).to_string();
             let path = req.split_whitespace().nth(1).unwrap_or_default().to_string();
-            let total = if path.contains("storageAccounts") { 1500.0 } else { 0.0 };
-            let body = format!(
-                r#"{{"value":[{{"name":{{"value":"m"}},"unit":"Count","errorCode":"Success","timeseries":[{{"data":[{{"total":{total}}},{{"total":{total}}}]}}]}}]}}"#
-            );
+            let (status, body) = reply(&path);
             log.lock().unwrap().push(req);
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
         }
@@ -87,19 +85,28 @@ fn mock_azure_monitor() -> (String, Arc<Mutex<Vec<String>>>) {
     (base, seen)
 }
 
-#[test]
-fn cli_queries_azure_monitor() {
-    let (endpoint, seen) = mock_azure_monitor();
+fn metrics_body(key: &str, value: f64) -> String {
+    format!(r#"{{"value":[{{"name":{{"value":"m"}},"unit":"Count","errorCode":"Success","timeseries":[{{"data":[{{"{key}":{value}}},{{"{key}":{value}}}]}}]}}]}}"#)
+}
+
+fn run_with_mock(plan: &str, endpoint: &str, extra: &[&str]) -> (bool, String, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_plansentry"));
-    cmd.args([&fixture("whatif_risky.json"), "--evidence", "--evidence-days", "14", "--fail-on", "never"])
-        .env("PLANSENTRY_ARM_ENDPOINT", &endpoint)
+    cmd.args([&fixture(plan), "--evidence", "--fail-on", "never"])
+        .args(extra)
+        .env("PLANSENTRY_ARM_ENDPOINT", endpoint)
         .env("PLANSENTRY_AZURE_TOKEN", "test-token");
     for v in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
         cmd.env_remove(v);
     }
     let out = cmd.output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+}
+
+#[test]
+fn cli_queries_azure_monitor() {
+    let (endpoint, seen) = mock_azure_monitor(|path| (200, metrics_body("total", if path.contains("storageAccounts") { 1500.0 } else { 0.0 })));
+    let (ok, text, stderr) = run_with_mock("whatif_risky.json", &endpoint, &["--evidence-days", "14"]);
+    assert!(ok, "{text}\n{stderr}");
     assert!(text.contains("IN USE: 3.0k transactions in the last 14 days"), "{text}");
     assert!(text.contains("Usage checked for 2 resource(s) over 14 days: 1 in use, 1 idle, 0 unavailable"), "{text}");
 
@@ -121,4 +128,20 @@ fn cli_without_azure_login_still_reviews() {
     assert!(out.status.success());
     assert!(String::from_utf8(out.stdout).unwrap().contains("Usage checks unavailable"));
     assert!(String::from_utf8(out.stderr).unwrap().contains("usage checks skipped"));
+}
+
+#[test]
+fn cli_retries_without_unsupported_aggregation() {
+    // Reject any explicit aggregation; answer with the metric's default one.
+    let (endpoint, seen) = mock_azure_monitor(|path| {
+        if path.contains("aggregation=") {
+            (400, r#"{"error":{"code":"BadRequest","message":"Aggregation not supported"}}"#.to_string())
+        } else {
+            (200, metrics_body("count", 21.0))
+        }
+    });
+    let (ok, text, stderr) = run_with_mock("whatif_potential.json", &endpoint, &[]);
+    assert!(ok, "{text}\n{stderr}");
+    assert!(text.contains("IN USE: 42 API requests in the last 7 days"), "{text}");
+    assert_eq!(seen.lock().unwrap().len(), 2, "one rejected request, one retry");
 }

@@ -50,9 +50,10 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<ChangeSet> {
             before: rc.change.before,
             after: rc.change.after,
             note: None,
+            potential: false,
         })
         .collect();
-    Ok(ChangeSet { source: Source::Terraform, tool_version: plan.terraform_version, changes, noise: 0 })
+    Ok(ChangeSet { source: Source::Terraform, tool_version: plan.terraform_version, changes, noise: 0, diagnostics: Vec::new() })
 }
 
 fn action(actions: &[String]) -> Action {

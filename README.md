@@ -135,6 +135,12 @@ access, which a deployment identity already has.
 - **In use** → severity goes up one level and the finding says how busy it is.
 - **Idle** → severity goes down one level (data-loss findings stay, because the data is lost either way).
 - **Can't check** (no access, unsupported type) → nothing changes; the review never fails because of it.
+  If Azure rejects the aggregation type for a metric, plansentry retries with the metric's default one.
+
+Metric names confirmed against Microsoft's metric reference: storage `Transactions`, Key Vault
+`ServiceApiHit`, load balancer and public IP `ByteCount`, Application Gateway `TotalRequests`,
+Redis `connectedclients`, Cosmos DB `TotalRequests`. The others still need confirming in a real
+subscription; if one is wrong, that resource type shows as "unavailable" in the summary.
 
 The Azure token comes from `PLANSENTRY_AZURE_TOKEN` if set, otherwise from the Azure CLI
 (`az account get-access-token`), which the AzureCLI@2 task and `azure/login` provide.
@@ -158,5 +164,10 @@ fixture in `tests/fixtures/`.
   role assignments from sign-in logs ("unused for 90 days")
 - Config file (`.plansentry.toml`): custom severities, allowlists, extra stateful types
 - Post/update a PR comment from the Action and the Azure DevOps templates
+- Confirm the remaining metric names in a real subscription
 - Deployment stacks (`az stack ... what-if`) and management-group/tenant scope templates
 - AWS and GCP rule packs
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

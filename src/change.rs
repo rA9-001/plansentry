@@ -52,6 +52,9 @@ pub struct ResourceChange {
     pub replace_reasons: Vec<String>,
     /// Extra context, e.g. why what-if could not predict a change.
     pub note: Option<String>,
+    /// What-if lists this under `potentialChanges`: it may happen, but what-if could
+    /// not fully evaluate it.
+    pub potential: bool,
 }
 
 static NULL: Value = Value::Null;

@@ -1,0 +1,15 @@
+{
+  "status": "Succeeded",
+  "changes": [
+    { "changeType": "NoChange", "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Web/sites/app-web", "before": { "type": "Microsoft.Web/sites" }, "after": { "type": "Microsoft.Web/sites" } }
+  ],
+  "potentialChanges": [
+    { "changeType": "Delete", "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.KeyVault/vaults/kv-shared",
+      "before": { "type": "Microsoft.KeyVault/vaults", "name": "kv-shared" } }
+  ],
+  "diagnostics": [
+    { "level": "Warning", "code": "NestedDeploymentShortCircuited",
+      "message": "A nested deployment got short-circuited and all its resources got skipped from evaluation.",
+      "target": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Resources/deployments/network" }
+  ]
+}
