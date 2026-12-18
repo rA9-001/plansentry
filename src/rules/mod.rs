@@ -1,11 +1,12 @@
 //! Rule registry. A rule inspects one resource change and pushes findings.
+//! Rules handle both Terraform (azurerm) and Bicep/ARM attribute shapes.
 
 mod aws;
 mod azure;
 mod generic;
 
+use crate::change::ResourceChange;
 use crate::finding::{Finding, Severity};
-use crate::plan::ResourceChange;
 use serde_json::Value;
 
 pub type RuleFn = fn(&ResourceChange, &mut Vec<Finding>);
@@ -24,33 +25,43 @@ pub fn all() -> &'static [Rule] {
         azure::NSG_OPEN_INBOUND,
         azure::DB_FIREWALL_OPEN,
         azure::PRIVILEGED_ROLE_ASSIGNMENT,
+        azure::PUBLIC_ACCESS_ENABLED,
         azure::STORAGE_WEAKENED,
         azure::KEY_VAULT_NO_PURGE_PROTECTION,
+        azure::SUBNET_REMOVED,
+        azure::WHATIF_UNSUPPORTED,
         aws::SG_OPEN_INGRESS,
     ]
 }
 
-pub(crate) fn finding(rule: &'static str, sev: Severity, rc: &ResourceChange, msg: String) -> Finding {
-    Finding { rule, severity: sev, address: rc.address.clone(), message: msg }
+pub(crate) fn finding(rule: &'static str, severity: Severity, rc: &ResourceChange, message: String) -> Finding {
+    Finding {
+        rule,
+        severity,
+        address: rc.address.clone(),
+        resource_type: rc.resource_type.clone(),
+        resource_id: rc.resource_id.clone(),
+        message,
+        evidence: None,
+    }
 }
 
 /// A predicate became true in `after` that was not true in `before`
-/// (i.e. a regression, or a risky value set on create).
-pub(crate) fn became(rc: &ResourceChange, key: &str, pred: impl Fn(&Value) -> bool) -> bool {
-    let after = rc.change.after.get(key).unwrap_or(&Value::Null);
-    let before = rc.change.before.get(key).unwrap_or(&Value::Null);
-    pred(after) && !pred(before)
+/// (a regression on update, or a risky value set on create).
+pub(crate) fn became(rc: &ResourceChange, path: &str, pred: impl Fn(&Value) -> bool) -> bool {
+    pred(rc.after_at(path)) && !pred(rc.before_at(path))
 }
 
-pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
-    v.get(key).and_then(Value::as_str)
+/// Case-insensitive string comparison on a JSON value.
+pub(crate) fn is_str(v: &Value, s: &str) -> bool {
+    v.as_str().is_some_and(|x| x.eq_ignore_ascii_case(s))
 }
 
-/// Collect a string field plus its plural list form, e.g. `source_address_prefix`
-/// and `source_address_prefixes`, as used by azurerm.
+/// A string field plus its plural list form, e.g. `source_address_prefix` and
+/// `source_address_prefixes`.
 pub(crate) fn str_and_list<'a>(v: &'a Value, single: &str, plural: &str) -> Vec<&'a str> {
     let mut out: Vec<&str> = Vec::new();
-    if let Some(s) = str_field(v, single)
+    if let Some(s) = v.get(single).and_then(Value::as_str)
         && !s.is_empty()
     {
         out.push(s);

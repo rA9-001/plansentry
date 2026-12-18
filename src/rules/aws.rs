@@ -1,7 +1,8 @@
 //! Starter AWS rules — the engine is provider-agnostic; contributions welcome.
 
 use super::azure::{classify_range, PortClass};
-use super::{finding, str_field, Rule};
+use super::{finding, Rule};
+use crate::change::Source;
 use crate::finding::{Finding, Severity};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -21,6 +22,10 @@ fn exposure(from: Option<i64>, to: Option<i64>, proto: Option<&str>) -> (String,
         PortClass::Web => (format!("allows port {lo} from the internet"), Severity::Low),
         PortClass::Other => (format!("allows ports {lo}-{hi} from the internet"), Severity::Medium),
     }
+}
+
+fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
 }
 
 fn exposures(rtype: &str, v: &Value) -> BTreeSet<(String, Severity)> {
@@ -60,11 +65,11 @@ pub const SG_OPEN_INGRESS: Rule = Rule {
     id: "aws-sg-open-ingress",
     description: "Security group newly allows ingress from the internet",
     check: |rc, out: &mut Vec<Finding>| {
-        if !rc.writes() || !rc.resource_type.starts_with("aws_") {
+        if rc.source != Source::Terraform || !rc.writes() || !rc.resource_type.starts_with("aws_") {
             return;
         }
-        let before = exposures(&rc.resource_type, &rc.change.before);
-        for (msg, sev) in exposures(&rc.resource_type, &rc.change.after).difference(&before) {
+        let before = exposures(&rc.resource_type, &rc.before);
+        for (msg, sev) in exposures(&rc.resource_type, &rc.after).difference(&before) {
             out.push(finding("aws-sg-open-ingress", *sev, rc, msg.clone()));
         }
     },

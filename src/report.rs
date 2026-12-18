@@ -1,3 +1,4 @@
+use crate::change::Source;
 use crate::finding::Severity;
 use crate::Report;
 use std::fmt::Write;
@@ -6,7 +7,7 @@ use std::fmt::Write;
 pub enum Format {
     /// Human-readable terminal output
     Text,
-    /// Markdown, for PR comments or $GITHUB_STEP_SUMMARY
+    /// Markdown, for PR comments or pipeline summaries
     Markdown,
     /// GitHub Actions workflow commands (inline annotations)
     Github,
@@ -28,14 +29,37 @@ pub fn render(report: &Report, format: Format) -> String {
 
 fn summary_line(r: &Report) -> String {
     let s = &r.summary;
-    format!(
-        "Plan: {} to add, {} to change, {} to destroy, {} to replace",
-        s.create, s.update, s.delete, s.replace
-    )
+    let mut line = format!("{} to add, {} to change, {} to destroy", s.create, s.update, s.delete);
+    if r.input == Source::Terraform {
+        let _ = write!(line, ", {} to replace", s.replace);
+    }
+    if s.unknown > 0 {
+        let _ = write!(line, ", {} unpredictable", s.unknown);
+    }
+    if s.noise > 0 {
+        let _ = write!(line, " ({} what-if noise change(s) hidden)", s.noise);
+    }
+    line
+}
+
+fn evidence_line(r: &Report) -> Option<String> {
+    let e = r.evidence.as_ref()?;
+    Some(match &e.error {
+        Some(err) => format!("Usage checks unavailable: {err}"),
+        None if e.checked == 0 => "Usage checks: no deleted or replaced resources with usage metrics".to_string(),
+        None => format!(
+            "Usage checked for {} resource(s) over {} days: {} in use, {} idle, {} unavailable",
+            e.checked, e.days, e.in_use, e.idle, e.unavailable
+        ),
+    })
 }
 
 fn text(r: &Report) -> String {
-    let mut out = summary_line(r) + "\n\n";
+    let mut out = format!("{}: {}\n", r.input.label(), summary_line(r));
+    if let Some(e) = evidence_line(r) {
+        let _ = writeln!(out, "{e}");
+    }
+    out.push('\n');
     if r.findings.is_empty() {
         out.push_str("No risky changes detected.\n");
         return out;
@@ -58,8 +82,10 @@ fn icon(s: Severity) -> &'static str {
 }
 
 fn markdown(r: &Report) -> String {
-    let mut out = String::from("### plansentry — Terraform plan review\n\n");
-    let _ = writeln!(out, "**{}**\n", summary_line(r).trim_start_matches("Plan: "));
+    let mut out = format!("### plansentry — {} review\n\n**{}**\n\n", r.input.label(), summary_line(r));
+    if let Some(e) = evidence_line(r) {
+        let _ = writeln!(out, "{e}\n");
+    }
     if r.findings.is_empty() {
         out.push_str("✅ No risky changes detected.\n");
         return out;
@@ -90,7 +116,10 @@ fn github(r: &Report) -> String {
         let title = gh_escape_prop(&format!("{} {}", f.severity.label(), f.address));
         let _ = writeln!(out, "::{level} title={title}::{}", gh_escape_data(&format!("[{}] {}", f.rule, f.message)));
     }
-    let _ = writeln!(out, "{}", summary_line(r));
+    let _ = writeln!(out, "{}: {}", r.input.label(), summary_line(r));
+    if let Some(e) = evidence_line(r) {
+        let _ = writeln!(out, "{e}");
+    }
     out
 }
 
@@ -109,6 +138,9 @@ fn azure(r: &Report) -> String {
             azure_escape(&format!("{} {}: [{}] {}", f.severity.label(), f.address, f.rule, f.message))
         );
     }
-    let _ = writeln!(out, "{}", summary_line(r));
+    let _ = writeln!(out, "{}: {}", r.input.label(), summary_line(r));
+    if let Some(e) = evidence_line(r) {
+        let _ = writeln!(out, "{e}");
+    }
     out
 }

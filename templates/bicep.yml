@@ -1,0 +1,87 @@
+# Azure DevOps step template: review a Bicep deployment BEFORE it runs.
+# Runs `az deployment ... what-if`, then plansentry on the result.
+#
+#   resources:
+#     repositories:
+#       - repository: plansentry
+#         type: github
+#         name: rA9-001/plansentry
+#         endpoint: my-github-connection
+#         ref: refs/tags/v0.1.0
+#
+#   steps:
+#     - template: templates/bicep.yml@plansentry
+#       parameters:
+#         azureSubscription: my-azure-connection
+#         resourceGroup: rg-app-prod
+#         templateFile: infra/main.bicep
+#         parametersFile: infra/prod.bicepparam
+#         evidence: true
+#     - task: AzureCLI@2   # your existing deployment step, unchanged
+#       ...
+#
+parameters:
+  - name: azureSubscription
+    displayName: Azure service connection
+    type: string
+  - name: templateFile
+    type: string
+  - name: parametersFile
+    type: string
+    default: ''
+  - name: resourceGroup
+    displayName: Resource group (empty = subscription-scope deployment)
+    type: string
+    default: ''
+  - name: location
+    displayName: Location (required for subscription-scope deployments)
+    type: string
+    default: ''
+  - name: workingDirectory
+    type: string
+    default: $(System.DefaultWorkingDirectory)
+  - name: failOn
+    type: string
+    default: high
+    values: [critical, high, medium, low, info, never]
+  - name: evidence
+    type: boolean
+    default: false
+  - name: evidenceDays
+    type: number
+    default: 7
+  - name: args
+    type: string
+    default: ''
+  - name: version
+    type: string
+    default: v0.1.0
+
+steps:
+  - task: AzureCLI@2
+    displayName: Bicep what-if
+    inputs:
+      azureSubscription: ${{ parameters.azureSubscription }}
+      scriptType: bash
+      scriptLocation: inlineScript
+      workingDirectory: ${{ parameters.workingDirectory }}
+      inlineScript: |
+        curl -fsSL --retry 3 https://raw.githubusercontent.com/rA9-001/plansentry/${{ parameters.version }}/scripts/whatif.sh -o "$AGENT_TEMPDIRECTORY/whatif.sh"
+        bash "$AGENT_TEMPDIRECTORY/whatif.sh"
+    env:
+      TEMPLATE_FILE: ${{ parameters.templateFile }}
+      PARAMS_FILE: ${{ parameters.parametersFile }}
+      RESOURCE_GROUP: ${{ parameters.resourceGroup }}
+      LOCATION: ${{ parameters.location }}
+      OUT: $(Agent.TempDirectory)/whatif.json
+
+  - template: plansentry.yml
+    parameters:
+      plan: $(Agent.TempDirectory)/whatif.json
+      workingDirectory: ${{ parameters.workingDirectory }}
+      failOn: ${{ parameters.failOn }}
+      azureSubscription: ${{ parameters.azureSubscription }}
+      evidence: ${{ parameters.evidence }}
+      evidenceDays: ${{ parameters.evidenceDays }}
+      args: ${{ parameters.args }}
+      version: ${{ parameters.version }}

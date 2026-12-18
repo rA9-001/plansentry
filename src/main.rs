@@ -1,23 +1,35 @@
 use anyhow::{bail, Context};
 use clap::{Parser, ValueEnum};
+use plansentry::evidence::{AzureMonitor, EvidenceSummary, UsageSource};
 use plansentry::finding::Severity;
+use plansentry::input::{self, InputKind};
 use plansentry::report::{render, Format};
-use plansentry::{analyze, parse_plan, rules, Options};
+use plansentry::{analyze_with_evidence, rules, Options};
 use std::io::Read;
 use std::process::{Command, ExitCode};
 
-/// Flag risky changes in Terraform / OpenTofu plans: data loss, outages,
-/// internet exposure and privilege escalation.
+/// Flag risky infrastructure changes before they ship: data loss, outages, internet
+/// exposure and privilege escalation. Reads Terraform/OpenTofu plans and Bicep/ARM
+/// what-if results.
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Plan file: JSON from `terraform show -json`, a binary plan file, or `-` for stdin
+    /// Terraform plan JSON (`terraform show -json`), a binary Terraform plan file,
+    /// what-if JSON (`az deployment group what-if --no-pretty-print`), or `-` for stdin
     #[arg(default_value = "-")]
     plan: String,
+
+    /// Input format
+    #[arg(long, value_enum, default_value_t = InputKind::Auto)]
+    input: InputKind,
 
     /// Output format
     #[arg(short, long, value_enum, default_value_t = Format::Text)]
     format: Format,
+
+    /// Also write the Markdown report to this file (for pipeline summary pages)
+    #[arg(long, value_name = "PATH")]
+    markdown_file: Option<std::path::PathBuf>,
 
     /// Exit with code 2 if any finding is at or above this severity
     #[arg(long, value_enum, default_value_t = FailOn::High)]
@@ -31,11 +43,28 @@ struct Cli {
     #[arg(long = "ignore-rule", value_name = "RULE")]
     ignore_rules: Vec<String>,
 
-    /// Skip resources under an address prefix, e.g. module.sandbox (repeatable)
+    /// Skip resources under an address prefix, e.g. module.sandbox or rg-sandbox (repeatable)
     #[arg(long = "ignore-address", value_name = "PREFIX")]
     ignore_addresses: Vec<String>,
 
-    /// Binary used to convert binary plan files to JSON (terraform or tofu)
+    /// Keep what-if changes that look like noise (read-only properties, case-only differences)
+    #[arg(long)]
+    keep_noise: bool,
+
+    /// Check real usage (Azure Monitor metrics) of resources about to be deleted or
+    /// replaced. Needs Azure read access: `az login`, or PLANSENTRY_AZURE_TOKEN
+    #[arg(long)]
+    evidence: bool,
+
+    /// Days of usage history to check
+    #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=93))]
+    evidence_days: u32,
+
+    /// Azure Resource Manager endpoint (change for sovereign clouds)
+    #[arg(long, env = "PLANSENTRY_ARM_ENDPOINT", default_value = "https://management.azure.com")]
+    arm_endpoint: String,
+
+    /// Binary used to convert binary Terraform plan files to JSON (terraform or tofu)
     #[arg(long, default_value = "terraform", env = "PLANSENTRY_BINARY")]
     binary: String,
 
@@ -70,19 +99,21 @@ impl FailOn {
 fn read_input(cli: &Cli) -> anyhow::Result<Vec<u8>> {
     let bytes = if cli.plan == "-" {
         let mut buf = Vec::new();
-        std::io::stdin().read_to_end(&mut buf).context("reading plan from stdin")?;
+        std::io::stdin().read_to_end(&mut buf).context("reading input from stdin")?;
         buf
     } else {
         std::fs::read(&cli.plan).with_context(|| format!("reading {}", cli.plan))?
     };
+    // Tolerate a UTF-8 byte-order mark (PowerShell's `Out-File` writes one).
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").map(<[u8]>::to_vec).unwrap_or(bytes);
     let looks_like_json = bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{');
     if looks_like_json {
         return Ok(bytes);
     }
-    if cli.plan == "-" {
-        bail!("stdin is not JSON; pipe the output of `terraform show -json <planfile>`");
+    if cli.plan == "-" || cli.input == InputKind::Whatif {
+        bail!("input is not JSON; pass `terraform show -json` output or `az deployment ... what-if --no-pretty-print` output");
     }
-    // Binary plan file: let terraform/tofu render it (needs the initialized working dir).
+    // Binary Terraform plan file: let terraform/tofu render it (needs the initialized working dir).
     let out = Command::new(&cli.binary)
         .args(["show", "-json", &cli.plan])
         .output()
@@ -100,14 +131,31 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let plan = parse_plan(&read_input(&cli)?).context("parsing plan JSON")?;
+    let set = input::parse(&read_input(&cli)?, cli.input, cli.keep_noise).context("parsing input")?;
     let opts = Options {
         ignore_rules: cli.ignore_rules,
         ignore_addresses: cli.ignore_addresses,
         min_severity: cli.min_severity,
     };
-    let report = analyze(&plan, &opts);
+
+    let report = if cli.evidence {
+        match AzureMonitor::connect(&cli.arm_endpoint) {
+            Ok(monitor) => analyze_with_evidence(&set, &opts, Some((&monitor as &dyn UsageSource, cli.evidence_days))),
+            // Usage checks are advisory: never fail the review because Azure is unreachable.
+            Err(e) => {
+                eprintln!("plansentry: warning: usage checks skipped: {e:#}");
+                let mut r = analyze_with_evidence(&set, &opts, None);
+                r.evidence = Some(EvidenceSummary { days: cli.evidence_days, error: Some(format!("{e:#}")), ..Default::default() });
+                r
+            }
+        }
+    } else {
+        analyze_with_evidence(&set, &opts, None)
+    };
     print!("{}", render(&report, cli.format));
+    if let Some(path) = &cli.markdown_file {
+        std::fs::write(path, render(&report, Format::Markdown)).with_context(|| format!("writing {}", path.display()))?;
+    }
 
     let failed = matches!((cli.fail_on.threshold(), report.max_severity), (Some(t), Some(m)) if m >= t);
     Ok(if failed { ExitCode::from(2) } else { ExitCode::SUCCESS })

@@ -1,6 +1,5 @@
-# Azure DevOps step template: review a Terraform/OpenTofu plan with plansentry.
-#
-# Add to an existing azure-pipelines.yml:
+# Azure DevOps step template: review a Terraform plan or a what-if result with plansentry.
+# For Bicep, templates/bicep.yml runs what-if for you and then calls this template.
 #
 #   resources:
 #     repositories:
@@ -26,6 +25,17 @@ parameters:
     type: string
     default: high
     values: [critical, high, medium, low, info, never]
+  - name: azureSubscription
+    displayName: Azure service connection (required for evidence)
+    type: string
+    default: ''
+  - name: evidence
+    displayName: Check real usage of resources about to be deleted or replaced
+    type: boolean
+    default: false
+  - name: evidenceDays
+    type: number
+    default: 7
   - name: args
     type: string
     default: ''
@@ -44,15 +54,44 @@ steps:
       echo "##vso[task.prependpath]$dir"
     displayName: Install plansentry
 
-  - bash: |
-      set -uo pipefail
-      summary="$AGENT_TEMPDIRECTORY/plansentry.md"
-      plansentry "$PLAN" --format markdown --fail-on never $ARGS > "$summary"
-      echo "##vso[task.uploadsummary]$summary"
-      plansentry "$PLAN" --format azure --fail-on "$FAIL_ON" $ARGS
-    displayName: Review Terraform plan
-    workingDirectory: ${{ parameters.workingDirectory }}
-    env:
-      PLAN: ${{ parameters.plan }}
-      FAIL_ON: ${{ parameters.failOn }}
-      ARGS: ${{ parameters.args }}
+  # Without a service connection: plain script. With one: inside AzureCLI@2, so the
+  # usage checks can read Azure Monitor with the pipeline's identity.
+  - ${{ if eq(parameters.azureSubscription, '') }}:
+    - bash: |
+        extra=""
+        if [ "$EVIDENCE" = "True" ]; then extra="--evidence --evidence-days $EVIDENCE_DAYS"; fi
+        md="$AGENT_TEMPDIRECTORY/plansentry.md"
+        code=0
+        plansentry "$PLAN" --format azure --fail-on "$FAIL_ON" --markdown-file "$md" $extra $ARGS || code=$?
+        if [ -f "$md" ]; then echo "##vso[task.uploadsummary]$md"; fi
+        exit $code
+      displayName: Review infrastructure changes
+      workingDirectory: ${{ parameters.workingDirectory }}
+      env:
+        PLAN: ${{ parameters.plan }}
+        FAIL_ON: ${{ parameters.failOn }}
+        EVIDENCE: ${{ parameters.evidence }}
+        EVIDENCE_DAYS: ${{ parameters.evidenceDays }}
+        ARGS: ${{ parameters.args }}
+  - ${{ else }}:
+    - task: AzureCLI@2
+      displayName: Review infrastructure changes
+      inputs:
+        azureSubscription: ${{ parameters.azureSubscription }}
+        scriptType: bash
+        scriptLocation: inlineScript
+        workingDirectory: ${{ parameters.workingDirectory }}
+        inlineScript: |
+          extra=""
+          if [ "$EVIDENCE" = "True" ]; then extra="--evidence --evidence-days $EVIDENCE_DAYS"; fi
+          md="$AGENT_TEMPDIRECTORY/plansentry.md"
+          code=0
+          plansentry "$PLAN" --format azure --fail-on "$FAIL_ON" --markdown-file "$md" $extra $ARGS || code=$?
+          if [ -f "$md" ]; then echo "##vso[task.uploadsummary]$md"; fi
+          exit $code
+      env:
+        PLAN: ${{ parameters.plan }}
+        FAIL_ON: ${{ parameters.failOn }}
+        EVIDENCE: ${{ parameters.evidence }}
+        EVIDENCE_DAYS: ${{ parameters.evidenceDays }}
+        ARGS: ${{ parameters.args }}

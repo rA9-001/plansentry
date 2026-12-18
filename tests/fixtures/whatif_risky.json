@@ -1,0 +1,120 @@
+{
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "changeType": "Delete",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Storage/storageAccounts/stappdata",
+      "before": { "type": "Microsoft.Storage/storageAccounts", "name": "stappdata", "location": "westeurope",
+                  "properties": { "minimumTlsVersion": "TLS1_2", "supportsHttpsTrafficOnly": true } },
+      "after": null, "delta": null
+    },
+    {
+      "changeType": "Delete",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Network/publicIPAddresses/pip-agw",
+      "before": { "type": "Microsoft.Network/publicIPAddresses", "name": "pip-agw", "properties": { "ipAddress": "20.1.2.3" } },
+      "after": null, "delta": null
+    },
+    {
+      "changeType": "Modify",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Network/virtualNetworks/vnet-app",
+      "before": { "type": "Microsoft.Network/virtualNetworks", "name": "vnet-app", "properties": { "subnets": [
+                  { "name": "snet-app", "properties": { "addressPrefix": "10.0.1.0/24" } },
+                  { "name": "snet-db", "properties": { "addressPrefix": "10.0.2.0/24" } } ] } },
+      "after":  { "type": "Microsoft.Network/virtualNetworks", "name": "vnet-app", "properties": { "subnets": [
+                  { "name": "snet-app", "properties": { "addressPrefix": "10.0.1.0/24" } } ] } },
+      "delta": [ { "path": "properties.subnets", "propertyChangeType": "Array", "children": [
+                  { "path": "1", "propertyChangeType": "Delete", "before": { "name": "snet-db", "properties": { "addressPrefix": "10.0.2.0/24" } } } ] } ]
+    },
+    {
+      "changeType": "Create",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Network/networkSecurityGroups/nsg-web/securityRules/allow-rdp",
+      "after": { "type": "Microsoft.Network/networkSecurityGroups/securityRules", "name": "nsg-web/allow-rdp",
+                 "properties": { "direction": "Inbound", "access": "Allow", "protocol": "Tcp", "priority": 100,
+                                 "sourceAddressPrefix": "Internet", "destinationPortRange": "3389" } }
+    },
+    {
+      "changeType": "Modify",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Network/networkSecurityGroups/nsg-api",
+      "before": { "type": "Microsoft.Network/networkSecurityGroups", "name": "nsg-api", "properties": { "securityRules": [
+                  { "name": "https", "properties": { "direction": "Inbound", "access": "Allow", "sourceAddressPrefix": "*", "destinationPortRange": "443" } } ] } },
+      "after":  { "type": "Microsoft.Network/networkSecurityGroups", "name": "nsg-api", "properties": { "securityRules": [
+                  { "name": "https", "properties": { "direction": "Inbound", "access": "Allow", "sourceAddressPrefix": "*", "destinationPortRange": "443" } },
+                  { "name": "ssh-temp", "properties": { "direction": "Inbound", "access": "Allow", "sourceAddressPrefix": "*", "destinationPortRanges": ["22"] } } ] } },
+      "delta": [ { "path": "properties.securityRules", "propertyChangeType": "Array", "children": [
+                  { "path": "1", "propertyChangeType": "Create", "after": { "name": "ssh-temp" } } ] } ]
+    },
+    {
+      "changeType": "Create",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Sql/servers/sql-app/firewallRules/AllowAll",
+      "after": { "type": "Microsoft.Sql/servers/firewallRules", "name": "sql-app/AllowAll",
+                 "properties": { "startIpAddress": "0.0.0.0", "endIpAddress": "255.255.255.255" } }
+    },
+    {
+      "changeType": "Create",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111",
+      "after": { "type": "Microsoft.Authorization/roleAssignments", "properties": {
+                 "roleDefinitionId": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+                 "principalId": "22222222-2222-2222-2222-222222222222", "principalType": "ServicePrincipal" } }
+    },
+    {
+      "changeType": "Create",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Authorization/roleAssignments/33333333-3333-3333-3333-333333333333",
+      "after": { "type": "Microsoft.Authorization/roleAssignments", "properties": {
+                 "roleDefinitionId": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",
+                 "principalId": "44444444-4444-4444-4444-444444444444" } }
+    },
+    {
+      "changeType": "Modify",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Storage/storageAccounts/stlogs",
+      "before": { "type": "Microsoft.Storage/storageAccounts", "name": "stlogs", "properties": {
+                  "publicNetworkAccess": "Disabled", "minimumTlsVersion": "TLS1_2", "networkAcls": { "defaultAction": "Deny" } } },
+      "after":  { "type": "Microsoft.Storage/storageAccounts", "name": "stlogs", "properties": {
+                  "publicNetworkAccess": "Enabled", "minimumTlsVersion": "TLS1_0", "networkAcls": { "defaultAction": "Allow" } } },
+      "delta": [
+        { "path": "properties.publicNetworkAccess", "propertyChangeType": "Modify", "before": "Disabled", "after": "Enabled" },
+        { "path": "properties.minimumTlsVersion", "propertyChangeType": "Modify", "before": "TLS1_2", "after": "TLS1_0" },
+        { "path": "properties.networkAcls.defaultAction", "propertyChangeType": "Modify", "before": "Deny", "after": "Allow" } ]
+    },
+    {
+      "changeType": "Create",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.KeyVault/vaults/kv-app-prod",
+      "after": { "type": "Microsoft.KeyVault/vaults", "name": "kv-app-prod", "properties": { "enableSoftDelete": true, "sku": { "name": "standard" } } }
+    },
+    {
+      "changeType": "Modify",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Web/sites/app-web",
+      "before": { "type": "Microsoft.Web/sites", "name": "app-web", "location": "West Europe" },
+      "after":  { "type": "Microsoft.Web/sites", "name": "app-web", "location": "westeurope" },
+      "delta": [
+        { "path": "location", "propertyChangeType": "Modify", "before": "West Europe", "after": "westeurope" },
+        { "path": "properties.provisioningState", "propertyChangeType": "NoEffect", "before": "Succeeded" },
+        { "path": "properties.siteConfig.ipSecurityRestrictions", "propertyChangeType": "Delete", "before": [] },
+        { "path": "properties.serverFarmId", "propertyChangeType": "Modify",
+          "before": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/RG-APP-PROD/providers/Microsoft.Web/serverfarms/plan-app",
+          "after": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Web/serverFarms/plan-app" } ]
+    },
+    {
+      "changeType": "Modify",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Web/sites/app-api",
+      "before": { "type": "Microsoft.Web/sites", "name": "app-api", "properties": { "siteConfig": { "alwaysOn": false } } },
+      "after":  { "type": "Microsoft.Web/sites", "name": "app-api", "properties": { "siteConfig": { "alwaysOn": true } } },
+      "delta": [ { "path": "properties.siteConfig.alwaysOn", "propertyChangeType": "Modify", "before": false, "after": true } ]
+    },
+    {
+      "changeType": "Unsupported",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Network/privateDnsZones/privatelink.database.windows.net/A/sql-app",
+      "unsupportedReason": "Changes to the resource could not be predicted because it uses the reference() function."
+    },
+    {
+      "changeType": "NoChange",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Insights/components/appi-app",
+      "before": { "type": "Microsoft.Insights/components" }, "after": { "type": "Microsoft.Insights/components" }
+    },
+    {
+      "changeType": "Ignore",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod/providers/Microsoft.Compute/virtualMachines/vm-legacy",
+      "before": { "type": "Microsoft.Compute/virtualMachines" }
+    }
+  ]
+}

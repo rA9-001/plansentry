@@ -17,7 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./
+      - name: Terraform plan
+        uses: ./
         with:
           plan: tests/fixtures/azure_risky.json
+          fail-on: never
+      - name: Bicep what-if result
+        uses: ./
+        with:
+          plan: tests/fixtures/whatif_risky.json
           fail-on: never

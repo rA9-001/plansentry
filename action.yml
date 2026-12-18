@@ -1,15 +1,33 @@
 name: plansentry
-description: Flag risky changes (data loss, outages, internet exposure, privilege) in Terraform/OpenTofu plans
+description: Flag risky infrastructure changes (data loss, outages, internet exposure, privilege) in Terraform/OpenTofu plans and Bicep what-if results
 branding:
   icon: shield
   color: red
 
 inputs:
   plan:
-    description: Plan JSON from `terraform show -json`, or a binary plan file (terraform/tofu must then be on PATH)
-    required: true
+    description: Terraform plan (binary or `terraform show -json`) or what-if JSON (`az deployment ... what-if --no-pretty-print`). Not needed with bicep-file.
+    default: ''
+  bicep-file:
+    description: Bicep/ARM template to run what-if on (requires a prior azure/login step)
+    default: ''
+  parameters-file:
+    description: Parameters for bicep-file (.bicepparam or .json)
+    default: ''
+  resource-group:
+    description: Resource group for bicep-file; leave empty for a subscription-scope deployment
+    default: ''
+  location:
+    description: Deployment location, required for subscription-scope deployments
+    default: ''
+  evidence:
+    description: Check real usage (Azure Monitor metrics) of resources about to be deleted or replaced (requires azure/login)
+    default: 'false'
+  evidence-days:
+    description: Days of usage history to check
+    default: '7'
   working-directory:
-    description: Directory to run in (the initialized Terraform directory when passing a binary plan)
+    description: Directory to run in
     default: .
   fail-on:
     description: Fail the step on findings at or above this severity (critical, high, medium, low, info, never)
@@ -30,14 +48,33 @@ runs:
         VERSION: ${{ inputs.version }}
       run: bash "$GITHUB_ACTION_PATH/scripts/install.sh" "$RUNNER_TEMP/plansentry-bin" "$VERSION" >> "$GITHUB_PATH"
 
-    - name: Review Terraform plan
+    - name: Bicep what-if
+      if: inputs.bicep-file != ''
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        PLAN: ${{ inputs.plan }}
+        TEMPLATE_FILE: ${{ inputs.bicep-file }}
+        PARAMS_FILE: ${{ inputs.parameters-file }}
+        RESOURCE_GROUP: ${{ inputs.resource-group }}
+        LOCATION: ${{ inputs.location }}
+        OUT: ${{ runner.temp }}/whatif.json
+      run: bash "$GITHUB_ACTION_PATH/scripts/whatif.sh"
+
+    - name: Review infrastructure changes
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PLAN: ${{ inputs.bicep-file != '' && format('{0}/whatif.json', runner.temp) || inputs.plan }}
         FAIL_ON: ${{ inputs.fail-on }}
+        EVIDENCE: ${{ inputs.evidence }}
+        EVIDENCE_DAYS: ${{ inputs.evidence-days }}
         ARGS: ${{ inputs.args }}
       run: |
-        # Report table on the run's summary page, then inline annotations + pass/fail.
-        plansentry "$PLAN" --format markdown --fail-on never $ARGS >> "$GITHUB_STEP_SUMMARY"
-        plansentry "$PLAN" --format github --fail-on "$FAIL_ON" $ARGS
+        if [ -z "$PLAN" ]; then echo "::error::plansentry: set either 'plan' or 'bicep-file'"; exit 1; fi
+        extra=""
+        if [ "$EVIDENCE" = "true" ]; then extra="--evidence --evidence-days $EVIDENCE_DAYS"; fi
+        md="$RUNNER_TEMP/plansentry.md"
+        code=0
+        plansentry "$PLAN" --format github --fail-on "$FAIL_ON" --markdown-file "$md" $extra $ARGS || code=$?
+        if [ -f "$md" ]; then cat "$md" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit $code

@@ -1,75 +1,33 @@
 # plansentry
 
-**Catch dangerous Terraform / OpenTofu changes before they hit production.**
+**Catch dangerous infrastructure changes before they hit production: Bicep and Terraform.**
 
-`terraform plan` output for a real environment is hundreds of lines, and the one
-line that deletes your production database looks just like the other 300.
-plansentry reads the plan and tells you, in seconds, what actually matters:
+A preview of a real deployment (`az deployment what-if` or `terraform plan`) lists hundreds of
+changes, and the one that deletes a production database looks just like the rest.
+plansentry reads the preview and tells you what matters:
 
-- 💥 **Data loss**: stateful resources being destroyed or *replaced* (storage accounts, databases, Key Vaults, disks, resource groups…), including *which attribute* forced the replacement
-- 🌐 **Outages**: public IPs that will change, DNS records deleted, VNets/subnets/gateways recreated
-- 🔓 **Exposure**: NSG rules newly opening SSH/RDP/DB ports to the internet, DB firewalls opened to `0.0.0.0–255.255.255.255`, "Allow Azure services", storage accounts losing HTTPS-only or regaining public access
-- 👑 **Privilege**: `Owner` / `Contributor` / `User Access Administrator` granted, flagged critical at subscription or management-group scope
+- 💥 **Data loss**: storage accounts, databases, Key Vaults, disks, resource groups deleted or replaced
+- 🌐 **Outages**: public IPs that will change, DNS records deleted, **subnets silently removed from a VNet**
+- 🔓 **Exposure**: SSH/RDP/database ports opened to the internet, DB firewalls open to `0.0.0.0–255.255.255.255`,
+  public network access re-enabled, network firewalls switched from Deny to Allow, storage losing HTTPS-only
+- 👑 **Privilege**: Owner / Contributor / User Access Administrator granted, critical at subscription scope
 
-Azure-first, with starter AWS rules. Only **new** risks are reported: an NSG rule that already
-existed is not re-flagged on every update.
+It also does two things other tools don't:
 
-It's a single static binary with no runtime, no cloud credentials, and no network access.
-It analyses a 150 MB plan in under a second.
+- **Usage evidence** (`--evidence`): for every resource about to be deleted or replaced, it checks
+  Azure Monitor and says *"IN USE: 2.1M transactions in the last 7 days"* or *"no activity in the last
+  7 days"*, and raises or lowers the severity to match. Reviewers stop guessing.
+- **What-if noise filter**: Bicep what-if reports many changes that aren't real (read-only properties,
+  `West Europe` vs `westeurope`, resource-id casing). plansentry hides them, so the real changes stand out.
 
-## Usage
-
-```sh
-terraform plan -out tfplan
-terraform show -json tfplan > plan.json
-plansentry plan.json
-
-# or point it at the binary plan directly (runs `terraform show -json` for you)
-plansentry tfplan
-PLANSENTRY_BINARY=tofu plansentry tfplan     # OpenTofu
-```
-
-```
-Plan: 7 to add, 2 to change, 2 to destroy, 2 to replace
-
-CRITICAL  azurerm_mssql_firewall_rule.everyone
-          [azure-db-firewall-open] firewall rule allows the ENTIRE internet (0.0.0.0 - 255.255.255.255)
-
-CRITICAL  azurerm_storage_account.data
-          [destroy-stateful] azurerm_storage_account will be REPLACED (destroyed and recreated) (forced by: name) — data loss is likely
-
-HIGH      azurerm_public_ip.lb
-          [destroy-outage-prone] azurerm_public_ip will be REPLACED (destroyed and recreated) (forced by: sku) — the public IP address will change
-```
-
-| Option | |
-|---|---|
-| `-f, --format` | `text` (default), `markdown`, `github`, `azure`, `json` |
-| `--fail-on <sev>` | exit `2` if any finding ≥ severity. Default `high`; `never` to only report |
-| `--min-severity <sev>` | hide findings below a severity |
-| `--ignore-rule <id>` | skip a rule (repeatable). See `--list-rules` |
-| `--ignore-address <prefix>` | skip resources, e.g. `module.sandbox` (repeatable) |
-
-Exit codes: `0` OK, `1` error, `2` risky changes found.
+Only **new** risks are reported: an NSG rule that already existed is not re-flagged on every deployment.
+It's a single binary; a 150 MB plan is reviewed in about a second.
 
 ## Add it to your pipeline (one step)
 
-### GitHub Actions
+### Azure DevOps + Bicep
 
-```yaml
-- run: terraform plan -out tfplan
-- uses: rA9-001/plansentry@v0.1.0
-  with:
-    plan: tfplan               # binary plan or `terraform show -json` output
-    # fail-on: high            # critical | high | medium | low | info | never
-    # args: --ignore-address module.sandbox
-```
-
-You get inline annotations, a report table on the run summary page, and the step fails on high/critical findings.
-
-### Azure DevOps
-
-Reference this repo once, then use the template like an import:
+Reference this repo once, then add one step before your deployment:
 
 ```yaml
 resources:
@@ -81,18 +39,106 @@ resources:
       ref: refs/tags/v0.1.0
 
 steps:
+  - template: templates/bicep.yml@plansentry
+    parameters:
+      azureSubscription: my-azure-connection
+      resourceGroup: rg-app-prod          # leave out for subscription-scope deployments (set location)
+      templateFile: infra/main.bicep
+      parametersFile: infra/prod.bicepparam
+      evidence: true                      # check real usage of anything being deleted
+  # ... your existing deployment step, unchanged
+```
+
+It runs what-if, reports findings as pipeline errors/warnings, adds a report to the run's
+**Extensions** tab, and fails the step on high/critical findings.
+
+### Azure DevOps + Terraform
+
+```yaml
+steps:
   - script: terraform plan -out tfplan
   - template: templates/plansentry.yml@plansentry
     parameters:
       plan: tfplan
-      # failOn: high
+      azureSubscription: my-azure-connection   # optional, needed for evidence
+      evidence: true
 ```
 
-Findings appear as pipeline errors/warnings, a report is added to the run's **Extensions** summary tab, and the step fails on high/critical findings.
+### GitHub Actions
 
-### Anywhere else
+```yaml
+- uses: azure/login@v2            # only needed for Bicep or evidence
+  with: { client-id: ..., tenant-id: ..., subscription-id: ... }
 
-`plansentry plan.json --format json` gives you machine-readable output for any CI system or script.
+- uses: rA9-001/plansentry@v0.1.0
+  with:
+    bicep-file: infra/main.bicep        # or: plan: tfplan
+    parameters-file: infra/prod.bicepparam
+    resource-group: rg-app-prod
+    evidence: true
+```
+
+Common options for all three: `failOn` / `fail-on` (`critical`, `high` (default), `medium`, `low`, `info`, `never`)
+and `args` (e.g. `--ignore-address rg-sandbox --ignore-rule destroy`).
+
+## Command line
+
+```sh
+# Bicep / ARM
+az deployment group what-if -g rg-app-prod -f main.bicep -p prod.bicepparam --no-pretty-print > whatif.json
+plansentry whatif.json
+
+# Terraform / OpenTofu
+terraform plan -out tfplan && plansentry tfplan     # or pass `terraform show -json` output
+PLANSENTRY_BINARY=tofu plansentry tfplan
+
+# With usage evidence (uses your `az login`)
+plansentry whatif.json --evidence --evidence-days 14
+```
+
+```
+Bicep/ARM what-if: 5 to add, 4 to change, 2 to destroy (1 what-if noise change(s) hidden)
+Usage checked for 2 resource(s) over 7 days: 1 in use, 1 idle, 0 unavailable
+
+CRITICAL  rg-app-prod/Microsoft.Storage/storageAccounts/stappdata
+          [destroy-stateful] Microsoft.Storage/storageAccounts will be DESTROYED — data loss is likely — IN USE: 2.1M transactions in the last 7 days
+
+HIGH      rg-app-prod/Microsoft.Network/virtualNetworks/vnet-app
+          [azure-subnet-removed] subnet 'snet-db' is missing from the subnet list and will be DELETED — ...
+
+MEDIUM    rg-app-prod/Microsoft.Network/publicIPAddresses/pip-agw
+          [destroy-outage-prone] Microsoft.Network/publicIPAddresses will be DESTROYED — the public IP address will change — no activity in the last 7 days
+```
+
+| Option | |
+|---|---|
+| `-f, --format` | `text` (default), `markdown`, `github`, `azure`, `json` |
+| `--markdown-file <path>` | also write the Markdown report (for summary pages) |
+| `--fail-on <sev>` | exit `2` if any finding ≥ severity. Default `high`; `never` to only report |
+| `--min-severity <sev>` | hide findings below a severity |
+| `--evidence`, `--evidence-days <n>` | check real usage in Azure Monitor (default 7 days, max 93) |
+| `--ignore-rule <id>` | skip a rule (repeatable). See `--list-rules` |
+| `--ignore-address <prefix>` | skip resources, e.g. `module.sandbox` or `rg-sandbox` (repeatable) |
+| `--keep-noise` | don't hide what-if noise |
+| `--input` | `auto` (default), `terraform`, `whatif` |
+
+Exit codes: `0` OK, `1` error, `2` risky changes found.
+
+## How usage evidence works
+
+For each resource that will be **deleted or replaced**, plansentry reads one Azure Monitor platform
+metric that shows real use: transactions for storage, connections for databases, requests for web
+apps and Key Vaults, bytes for public IPs and load balancers, and more (`src/evidence.rs`).
+Platform metrics are collected for every resource by default, so no setup is needed: only read
+access, which a deployment identity already has.
+
+- **In use** → severity goes up one level and the finding says how busy it is.
+- **Idle** → severity goes down one level (data-loss findings stay, because the data is lost either way).
+- **Can't check** (no access, unsupported type) → nothing changes; the review never fails because of it.
+
+The Azure token comes from `PLANSENTRY_AZURE_TOKEN` if set, otherwise from the Azure CLI
+(`az account get-access-token`), which the AzureCLI@2 task and `azure/login` provide.
+Sovereign clouds: set `PLANSENTRY_ARM_ENDPOINT`.
 
 ## Install locally
 
@@ -102,20 +148,15 @@ cargo install --path .          # or download a binary from Releases
 
 ## Rules
 
-```
-plansentry --list-rules
-```
-
-Rules are plain Rust functions in `src/rules/`; each gets one resource change
-(`before`, `after`, actions, replace paths) and pushes findings. Adding one is
-~20 lines plus a fixture in `tests/fixtures/`.
+`plansentry --list-rules`. Rules are plain Rust functions in `src/rules/`. Each one gets a
+resource change (Terraform or ARM) and pushes findings. Adding one takes about 20 lines plus a
+fixture in `tests/fixtures/`.
 
 ## Roadmap
 
-- Config file (`.plansentry.toml`): custom severities, per-resource allowlists, custom stateful types
-- Post/update a PR comment directly (GitHub + Azure DevOps APIs)
-- More Azure coverage: AKS (public API server, local accounts), App Service (HTTPS-only, TLS), SQL (TDE, auditing), Private Endpoint removal
-- `azapi_resource` support
+- Evidence for NSG rules from VNet flow logs ("this rule allowed 38k connections last week") and for
+  role assignments from sign-in logs ("unused for 90 days")
+- Config file (`.plansentry.toml`): custom severities, allowlists, extra stateful types
+- Post/update a PR comment from the Action and the Azure DevOps templates
+- Deployment stacks (`az stack ... what-if`) and management-group/tenant scope templates
 - AWS and GCP rule packs
-- Post/update a PR comment from the Action and the Azure DevOps template
-- Publish to crates.io and the GitHub Marketplace

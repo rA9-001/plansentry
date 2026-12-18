@@ -1,0 +1,124 @@
+mod common;
+use common::*;
+use plansentry::evidence::{MetricSpec, UsageSource};
+use plansentry::finding::Severity::*;
+use plansentry::{analyze_with_evidence, Options};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+/// Storage accounts are busy, everything else is idle.
+struct Fake;
+impl UsageSource for Fake {
+    fn usage(&self, id: &str, _spec: &MetricSpec, _days: u32) -> Result<(f64, String), String> {
+        Ok(if id.contains("storageAccounts") { (2_134_567.0, "Count".into()) } else { (0.0, "Bytes".into()) })
+    }
+}
+
+struct Down;
+impl UsageSource for Down {
+    fn usage(&self, _: &str, _: &MetricSpec, _: u32) -> Result<(f64, String), String> {
+        Err("HTTP 403: AuthorizationFailed".into())
+    }
+}
+
+#[test]
+fn usage_raises_busy_and_lowers_idle_findings() {
+    for (fixture_name, storage, pip) in [
+        ("azure_risky.json", "azurerm_storage_account.data", "azurerm_public_ip.lb"),
+        ("whatif_risky.json", "rg-app-prod/Microsoft.Storage/storageAccounts/stappdata", "rg-app-prod/Microsoft.Network/publicIPAddresses/pip-agw"),
+    ] {
+        let r = analyze_with_evidence(&load(fixture_name), &Options::default(), Some((&Fake, 7)));
+        let st = find(&r, "destroy-stateful", storage).unwrap();
+        assert_eq!(st.severity, Critical);
+        assert!(st.message.contains("IN USE: 2.1M transactions in the last 7 days"), "{}", st.message);
+        assert!(st.evidence.as_ref().unwrap().in_use);
+
+        let ip = find(&r, "destroy-outage-prone", pip).unwrap();
+        assert_eq!(ip.severity, Medium, "idle public IP is lowered from High");
+        assert!(ip.message.contains("no activity in the last 7 days"));
+
+        let e = r.evidence.as_ref().unwrap();
+        assert_eq!((e.checked, e.in_use, e.idle, e.unavailable), (2, 1, 1, 0));
+    }
+}
+
+#[test]
+fn usage_failures_change_nothing() {
+    let plain = analyze_with_evidence(&load("whatif_risky.json"), &Options::default(), None);
+    let r = analyze_with_evidence(&load("whatif_risky.json"), &Options::default(), Some((&Down, 7)));
+    let sev = |r: &plansentry::Report| r.findings.iter().map(|f| (f.address.clone(), f.severity)).collect::<Vec<_>>();
+    assert_eq!(sev(&plain), sev(&r));
+    assert!(r.evidence.unwrap().error.unwrap().contains("403"));
+}
+
+/// Minimal stand-in for the Azure Monitor metrics API.
+fn mock_azure_monitor() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let req = String::from_utf8_lossy(&buf).to_string();
+            let path = req.split_whitespace().nth(1).unwrap_or_default().to_string();
+            let total = if path.contains("storageAccounts") { 1500.0 } else { 0.0 };
+            let body = format!(
+                r#"{{"value":[{{"name":{{"value":"m"}},"unit":"Count","errorCode":"Success","timeseries":[{{"data":[{{"total":{total}}},{{"total":{total}}}]}}]}}]}}"#
+            );
+            log.lock().unwrap().push(req);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (base, seen)
+}
+
+#[test]
+fn cli_queries_azure_monitor() {
+    let (endpoint, seen) = mock_azure_monitor();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_plansentry"));
+    cmd.args([&fixture("whatif_risky.json"), "--evidence", "--evidence-days", "14", "--fail-on", "never"])
+        .env("PLANSENTRY_ARM_ENDPOINT", &endpoint)
+        .env("PLANSENTRY_AZURE_TOKEN", "test-token");
+    for v in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        cmd.env_remove(v);
+    }
+    let out = cmd.output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("IN USE: 3.0k transactions in the last 14 days"), "{text}");
+    assert!(text.contains("Usage checked for 2 resource(s) over 14 days: 1 in use, 1 idle, 0 unavailable"), "{text}");
+
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().all(|r| r.contains("authorization: Bearer test-token") || r.contains("Authorization: Bearer test-token")));
+    let storage = requests.iter().find(|r| r.contains("storageAccounts")).unwrap();
+    assert!(storage.contains("/providers/Microsoft.Insights/metrics?api-version=2023-10-01&metricnames=Transactions&aggregation=Total"));
+}
+
+#[test]
+fn cli_without_azure_login_still_reviews() {
+    let out = Command::new(env!("CARGO_BIN_EXE_plansentry"))
+        .args([&fixture("whatif_risky.json"), "--evidence", "--fail-on", "never"])
+        .env_remove("PLANSENTRY_AZURE_TOKEN")
+        .env("PATH", "/nonexistent")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stdout).unwrap().contains("Usage checks unavailable"));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("usage checks skipped"));
+}
