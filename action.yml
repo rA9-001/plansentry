@@ -21,7 +21,7 @@ inputs:
     description: Deployment location, required for subscription-scope deployments
     default: ''
   evidence:
-    description: Check real usage (Azure Monitor metrics) of resources about to be deleted or replaced (requires azure/login)
+    description: Read Azure (requires azure/login) for real usage of resources about to be deleted or replaced, and private DNS setup outside the deployment
     default: 'false'
   evidence-days:
     description: Days of usage history to check

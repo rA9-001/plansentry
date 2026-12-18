@@ -1,6 +1,6 @@
 [package]
 name = "plansentry"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Flags risky infrastructure changes (data loss, outages, internet exposure, privilege) in Bicep what-if results and Terraform plans, with real Azure usage evidence"
 license = "MIT OR Apache-2.0"

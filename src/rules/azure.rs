@@ -432,3 +432,37 @@ pub const WHATIF_UNSUPPORTED: Rule = Rule {
         out.push(finding("whatif-unsupported", Severity::Info, rc, format!("what-if cannot predict this change{why}")));
     },
 };
+
+// ---------- VNet DNS servers ----------
+
+pub const VNET_DNS_CHANGED: Rule = Rule {
+    id: "azure-vnet-dns-changed",
+    description: "Virtual network's DNS servers change (affects name resolution for everything in it)",
+    check: |rc, out: &mut Vec<Finding>| {
+        if rc.action != Action::Update || !rc.type_in(&["azurerm_virtual_network", "Microsoft.Network/virtualNetworks"]) {
+            return;
+        }
+        let path = rc.path("dns_servers", "properties.dhcpOptions.dnsServers");
+        if rc.source == Source::Terraform && rc.after_at(path).is_null() {
+            return; // unknown until apply
+        }
+        let servers = |v: &Value| -> Vec<String> {
+            at(v, path).as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+        };
+        let (before, after) = (servers(&rc.before), servers(&rc.after));
+        if before == after {
+            return;
+        }
+        let show = |s: &[String]| if s.is_empty() { "Azure-provided DNS".to_string() } else { s.join(", ") };
+        out.push(finding(
+            "azure-vnet-dns-changed",
+            Severity::Medium,
+            rc,
+            format!(
+                "DNS servers change from {} to {}: name resolution for everything in this VNet, including private endpoints, follows the new servers",
+                show(&before),
+                show(&after)
+            ),
+        ));
+    },
+};

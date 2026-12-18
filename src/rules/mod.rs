@@ -29,6 +29,7 @@ pub fn all() -> &'static [Rule] {
         azure::STORAGE_WEAKENED,
         azure::KEY_VAULT_NO_PURGE_PROTECTION,
         azure::SUBNET_REMOVED,
+        azure::VNET_DNS_CHANGED,
         azure::WHATIF_UNSUPPORTED,
         aws::SG_OPEN_INGRESS,
     ]

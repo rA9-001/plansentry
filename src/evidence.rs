@@ -73,7 +73,7 @@ pub struct EvidenceSummary {
 }
 
 /// Something that can report how much a resource was used. Implemented by
-/// [`AzureMonitor`]; tests use fakes.
+/// [`AzureClient`]; tests use fakes.
 pub trait UsageSource: Sync {
     /// Returns (value, unit) for the metric over the last `days` days.
     fn usage(&self, resource_id: &str, spec: &MetricSpec, days: u32) -> Result<(f64, String), String>;
@@ -181,15 +181,15 @@ pub fn human_bytes(v: f64) -> String {
     if i == 0 { format!("{} B", v.round() as u64) } else { format!("{v:.1} {}", UNITS[i]) }
 }
 
-// ---------- Azure Monitor ----------
+// ---------- Azure access (metrics and resource reads) ----------
 
-pub struct AzureMonitor {
+pub struct AzureClient {
     agent: ureq::Agent,
     endpoint: String,
     token: String,
 }
 
-impl AzureMonitor {
+impl AzureClient {
     /// Uses `PLANSENTRY_AZURE_TOKEN` if set, otherwise asks the Azure CLI for a token
     /// (works inside the AzureCLI@2 task and after `azure/login` in GitHub Actions).
     pub fn connect(endpoint: &str) -> anyhow::Result<Self> {
@@ -224,7 +224,7 @@ fn az_token(endpoint: &str) -> anyhow::Result<String> {
     Ok(token)
 }
 
-impl AzureMonitor {
+impl AzureClient {
     fn query(&self, resource_id: &str, spec: &MetricSpec, days: u32, aggregation: Option<&str>) -> Result<Value, (u16, String)> {
         let end = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| (0, e.to_string()))?.as_secs();
         let start = end - u64::from(days) * 86_400;
@@ -253,7 +253,29 @@ impl AzureMonitor {
     }
 }
 
-impl UsageSource for AzureMonitor {
+impl crate::network::AzureReader for AzureClient {
+    fn get(&self, id: &str, api_version: &str) -> Result<Option<Value>, String> {
+        let url = format!("{}{}?api-version={api_version}", self.endpoint, id.replace(' ', "%20"));
+        let mut resp = self
+            .agent
+            .get(&url)
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| e.to_string())?;
+        let status = resp.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        let body: Value = resp.body_mut().read_json().map_err(|e| format!("HTTP {status}: {e}"))?;
+        if !(200..300).contains(&status) {
+            let msg = body.pointer("/error/message").and_then(Value::as_str).unwrap_or("request failed");
+            return Err(format!("HTTP {status}: {msg}"));
+        }
+        Ok(Some(body))
+    }
+}
+
+impl UsageSource for AzureClient {
     fn usage(&self, resource_id: &str, spec: &MetricSpec, days: u32) -> Result<(f64, String), String> {
         let body = match self.query(resource_id, spec, days, Some(spec.aggregation)) {
             Ok(body) => body,

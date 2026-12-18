@@ -1,10 +1,11 @@
 use anyhow::{bail, Context};
 use clap::{Parser, ValueEnum};
-use plansentry::evidence::{AzureMonitor, EvidenceSummary, UsageSource};
+use plansentry::evidence::{AzureClient, EvidenceSummary, UsageSource};
+use plansentry::network::{self, AzureReader};
 use plansentry::finding::Severity;
 use plansentry::input::{self, InputKind};
 use plansentry::report::{render, Format};
-use plansentry::{analyze_with_evidence, rules, Options};
+use plansentry::{analyze_full, rules, Options};
 use std::io::Read;
 use std::process::{Command, ExitCode};
 
@@ -51,8 +52,9 @@ struct Cli {
     #[arg(long)]
     keep_noise: bool,
 
-    /// Check real usage (Azure Monitor metrics) of resources about to be deleted or
-    /// replaced. Needs Azure read access: `az login`, or PLANSENTRY_AZURE_TOKEN
+    /// Read Azure for context: real usage (Azure Monitor metrics) of resources about to
+    /// be deleted or replaced, and private DNS setup outside the deployment. Needs Azure
+    /// read access: `az login`, or PLANSENTRY_AZURE_TOKEN
     #[arg(long)]
     evidence: bool,
 
@@ -129,6 +131,9 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         for r in rules::all() {
             println!("{:<36} {}", r.id, r.description);
         }
+        for (id, description) in network::RULES {
+            println!("{id:<36} {description}");
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let set = input::parse(&read_input(&cli)?, cli.input, cli.keep_noise).context("parsing input")?;
@@ -139,18 +144,23 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     };
 
     let report = if cli.evidence {
-        match AzureMonitor::connect(&cli.arm_endpoint) {
-            Ok(monitor) => analyze_with_evidence(&set, &opts, Some((&monitor as &dyn UsageSource, cli.evidence_days))),
+        match AzureClient::connect(&cli.arm_endpoint) {
+            Ok(client) => analyze_full(
+                &set,
+                &opts,
+                Some((&client as &dyn UsageSource, cli.evidence_days)),
+                Some(&client as &dyn AzureReader),
+            ),
             // Usage checks are advisory: never fail the review because Azure is unreachable.
             Err(e) => {
                 eprintln!("plansentry: warning: usage checks skipped: {e:#}");
-                let mut r = analyze_with_evidence(&set, &opts, None);
+                let mut r = analyze_full(&set, &opts, None, None);
                 r.evidence = Some(EvidenceSummary { days: cli.evidence_days, error: Some(format!("{e:#}")), ..Default::default() });
                 r
             }
         }
     } else {
-        analyze_with_evidence(&set, &opts, None)
+        analyze_full(&set, &opts, None, None)
     };
     print!("{}", render(&report, cli.format));
     if let Some(path) = &cli.markdown_file {

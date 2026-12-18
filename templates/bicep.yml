@@ -7,7 +7,7 @@
 #         type: github
 #         name: rA9-001/plansentry
 #         endpoint: my-github-connection
-#         ref: refs/tags/v0.1.0
+#         ref: refs/tags/v0.2.0
 #
 #   steps:
 #     - template: templates/bicep.yml@plansentry
@@ -55,7 +55,7 @@ parameters:
     default: ''
   - name: version
     type: string
-    default: v0.1.0
+    default: v0.2.0
 
 steps:
   - task: AzureCLI@2

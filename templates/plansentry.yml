@@ -7,7 +7,7 @@
 #         type: github
 #         name: rA9-001/plansentry
 #         endpoint: my-github-connection   # any GitHub service connection
-#         ref: refs/tags/v0.1.0
+#         ref: refs/tags/v0.2.0
 #
 #   steps:
 #     - script: terraform plan -out tfplan
@@ -30,7 +30,7 @@ parameters:
     type: string
     default: ''
   - name: evidence
-    displayName: Check real usage of resources about to be deleted or replaced
+    displayName: Read Azure for usage of deleted resources and DNS setup outside the deployment
     type: boolean
     default: false
   - name: evidenceDays
@@ -41,7 +41,7 @@ parameters:
     default: ''
   - name: version
     type: string
-    default: v0.1.0   # keep in sync with the release; bumped by the release process
+    default: v0.2.0   # keep in sync with the release; bumped by the release process
 
 steps:
   - bash: |

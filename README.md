@@ -11,6 +11,10 @@ plansentry reads the preview and tells you what matters:
 - 🔓 **Exposure**: SSH/RDP/database ports opened to the internet, DB firewalls open to `0.0.0.0–255.255.255.255`,
   public network access re-enabled, network firewalls switched from Deny to Allow, storage losing HTTPS-only
 - 👑 **Privilege**: Owner / Contributor / User Access Administrator granted, critical at subscription scope
+- 🔗 **Private endpoint DNS** (Bicep): endpoints without DNS, pointed at the wrong zone (a blob endpoint
+  using the file zone), zones that don't exist or aren't linked to the network clients resolve from,
+  and VNet DNS server changes. These cause the classic "private endpoint works, but the name resolves
+  to the public IP" outage.
 
 It also does two things other tools don't:
 
@@ -36,7 +40,7 @@ resources:
       type: github
       name: rA9-001/plansentry
       endpoint: my-github-connection   # any GitHub service connection
-      ref: refs/tags/v0.1.0
+      ref: refs/tags/v0.2.0
 
 steps:
   - template: templates/bicep.yml@plansentry
@@ -45,7 +49,7 @@ steps:
       resourceGroup: rg-app-prod          # leave out for subscription-scope deployments (set location)
       templateFile: infra/main.bicep
       parametersFile: infra/prod.bicepparam
-      evidence: true                      # check real usage of anything being deleted
+      evidence: true                      # read Azure: usage of anything being deleted, DNS outside the deployment
   # ... your existing deployment step, unchanged
 ```
 
@@ -70,7 +74,7 @@ steps:
 - uses: azure/login@v2            # only needed for Bicep or evidence
   with: { client-id: ..., tenant-id: ..., subscription-id: ... }
 
-- uses: rA9-001/plansentry@v0.1.0
+- uses: rA9-001/plansentry@v0.2.0
   with:
     bicep-file: infra/main.bicep        # or: plan: tfplan
     parameters-file: infra/prod.bicepparam
@@ -116,13 +120,33 @@ MEDIUM    rg-app-prod/Microsoft.Network/publicIPAddresses/pip-agw
 | `--markdown-file <path>` | also write the Markdown report (for summary pages) |
 | `--fail-on <sev>` | exit `2` if any finding ≥ severity. Default `high`; `never` to only report |
 | `--min-severity <sev>` | hide findings below a severity |
-| `--evidence`, `--evidence-days <n>` | check real usage in Azure Monitor (default 7 days, max 93) |
+| `--evidence`, `--evidence-days <n>` | read Azure: real usage of deleted/replaced resources (Azure Monitor, default 7 days, max 93) and private DNS setup outside the deployment |
 | `--ignore-rule <id>` | skip a rule (repeatable). See `--list-rules` |
 | `--ignore-address <prefix>` | skip resources, e.g. `module.sandbox` or `rg-sandbox` (repeatable) |
 | `--keep-noise` | don't hide what-if noise |
 | `--input` | `auto` (default), `terraform`, `whatif` |
 
 Exit codes: `0` OK, `1` error, `2` risky changes found.
+
+## How the private endpoint DNS checks work
+
+For every private endpoint the deployment creates or changes, plansentry follows the chain a client
+uses to reach it by name:
+
+1. **Zone group**: the endpoint has a private DNS zone group. Without one, the name resolves to the public
+   address. This is reported as High when the target's public access is disabled, because connections will fail.
+2. **Right zone**: the zone matches the service (`privatelink.blob.core.windows.net` for a `blob`
+   endpoint, `privatelink.vaultcore.azure.net` for Key Vault, ...). The zone names come from
+   Microsoft's private-link DNS zones module.
+3. **Zone exists** and isn't being deleted.
+4. **Zone is linked**: to at least one VNet, and to the endpoint's own VNet when that VNet uses
+   Azure-provided DNS. VNets with custom DNS servers are assumed to resolve through a DNS resolver
+   in the hub.
+
+Resources outside the deployment (for example DNS zones in a hub subscription) are only checked
+with `--evidence`, which reads them from Azure. Without it, those checks are skipped, never guessed.
+If Azure Policy adds DNS zone groups in your environment, add
+`--ignore-rule private-endpoint-dns-missing`.
 
 ## How usage evidence works
 
@@ -160,6 +184,7 @@ fixture in `tests/fixtures/`.
 
 ## Roadmap
 
+- Private endpoint DNS checks for Terraform plans
 - Evidence for NSG rules from VNet flow logs ("this rule allowed 38k connections last week") and for
   role assignments from sign-in logs ("unused for 90 days")
 - Config file (`.plansentry.toml`): custom severities, allowlists, extra stateful types

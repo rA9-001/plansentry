@@ -1,0 +1,463 @@
+{
+ "status": "Succeeded",
+ "error": null,
+ "changes": [
+  {
+   "changeType": "NoChange",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app",
+   "before": {
+    "type": "Microsoft.Network/virtualNetworks",
+    "properties": {
+     "dhcpOptions": {
+      "dnsServers": []
+     }
+    }
+   },
+   "after": {
+    "type": "Microsoft.Network/virtualNetworks",
+    "properties": {
+     "dhcpOptions": {
+      "dnsServers": []
+     }
+    }
+   }
+  },
+  {
+   "changeType": "Modify",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-spoke2",
+   "before": {
+    "type": "Microsoft.Network/virtualNetworks",
+    "properties": {
+     "dhcpOptions": {
+      "dnsServers": []
+     }
+    }
+   },
+   "after": {
+    "type": "Microsoft.Network/virtualNetworks",
+    "properties": {
+     "dhcpOptions": {
+      "dnsServers": [
+       "10.0.0.4"
+      ]
+     }
+    }
+   },
+   "delta": [
+    {
+     "path": "properties.dhcpOptions.dnsServers",
+     "propertyChangeType": "Array",
+     "children": [
+      {
+       "path": "0",
+       "propertyChangeType": "Create",
+       "after": "10.0.0.4"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stapp",
+   "after": {
+    "type": "Microsoft.Storage/storageAccounts",
+    "name": "stapp",
+    "properties": {
+     "publicNetworkAccess": "Disabled"
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.KeyVault/vaults/kv-app",
+   "after": {
+    "type": "Microsoft.KeyVault/vaults",
+    "name": "kv-app",
+    "properties": {
+     "publicNetworkAccess": "Disabled",
+     "enablePurgeProtection": true
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-st-blob",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-st-blob",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-st-blob",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stapp",
+        "groupIds": [
+         "blob"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-st-blob/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-st-blob/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-kv",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-kv",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-kv",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.KeyVault/vaults/kv-app",
+        "groupIds": [
+         "vault"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.database.windows.net",
+   "after": {
+    "type": "Microsoft.Network/privateDnsZones",
+    "name": "privatelink.database.windows.net",
+    "location": "global"
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-sql",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-sql",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-sql",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Sql/servers/sql-app",
+        "groupIds": [
+         "sqlServer"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-sql/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-sql/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.database.windows.net"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io",
+   "after": {
+    "type": "Microsoft.Network/privateDnsZones",
+    "name": "privatelink.azurecr.io",
+    "location": "global"
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io/virtualNetworkLinks/link-vnet-hub",
+   "after": {
+    "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+    "properties": {
+     "virtualNetwork": {
+      "id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-hub/providers/Microsoft.Network/virtualNetworks/vnet-hub"
+     },
+     "registrationEnabled": false
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-acr",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-acr",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-acr",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.ContainerRegistry/registries/acrapp",
+        "groupIds": [
+         "registry"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-acr/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-acr/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.redis.cache.windows.net",
+   "after": {
+    "type": "Microsoft.Network/privateDnsZones",
+    "name": "privatelink.redis.cache.windows.net",
+    "location": "global"
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.redis.cache.windows.net/virtualNetworkLinks/link-vnet-app",
+   "after": {
+    "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+    "properties": {
+     "virtualNetwork": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app"
+     },
+     "registrationEnabled": false
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-redis",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-redis",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "manualPrivateLinkServiceConnections": [
+      {
+       "name": "pe-redis",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Cache/redis/redis-app",
+        "groupIds": [
+         "redisCache"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-redis/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-redis/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateDnsZones/privatelink.redis.cache.windows.net"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-cosmos",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-cosmos",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-cosmos",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-app",
+        "groupIds": [
+         "Sql"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-cosmos/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-cosmos/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-hub/providers/Microsoft.Network/privateDnsZones/privatelink.documents.azure.com"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Modify",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-old",
+   "before": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.KeyVault/vaults/kv-old",
+        "groupIds": [
+         "vault"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "tags": {
+     "env": "prod"
+    },
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.KeyVault/vaults/kv-old",
+        "groupIds": [
+         "vault"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "delta": [
+    {
+     "path": "tags.env",
+     "propertyChangeType": "Create",
+     "after": "prod"
+    }
+   ]
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-mongo",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints",
+    "name": "pe-mongo",
+    "properties": {
+     "subnet": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-pe"
+     },
+     "privateLinkServiceConnections": [
+      {
+       "name": "pe-mongo",
+       "properties": {
+        "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-app",
+        "groupIds": [
+         "MongoDB"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "changeType": "Create",
+   "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Network/privateEndpoints/pe-mongo/privateDnsZoneGroups/default",
+   "after": {
+    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+    "name": "pe-mongo/default",
+    "properties": {
+     "privateDnsZoneConfigs": [
+      {
+       "name": "config",
+       "properties": {
+        "privateDnsZoneId": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-hub/providers/Microsoft.Network/privateDnsZones/privatelink.mongo.cosmos.azure.com"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

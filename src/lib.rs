@@ -7,6 +7,7 @@ pub mod change;
 pub mod evidence;
 pub mod finding;
 pub mod input;
+pub mod network;
 pub mod report;
 pub mod rules;
 
@@ -56,6 +57,17 @@ pub fn analyze(set: &ChangeSet, opts: &Options) -> Report {
 
 /// Runs all rules, then (optionally) checks real usage of resources being removed.
 pub fn analyze_with_evidence(set: &ChangeSet, opts: &Options, usage: Option<(&dyn UsageSource, u32)>) -> Report {
+    analyze_full(set, opts, usage, None)
+}
+
+/// Runs all rules and the private endpoint DNS checks; with Azure access, also checks
+/// real usage of resources being removed and reads DNS setup outside the deployment.
+pub fn analyze_full(
+    set: &ChangeSet,
+    opts: &Options,
+    usage: Option<(&dyn UsageSource, u32)>,
+    reader: Option<&dyn network::AzureReader>,
+) -> Report {
     let mut summary = Summary { noise: set.noise, ..Default::default() };
     let mut findings = Vec::new();
     let rules: Vec<_> = rules::all().iter().filter(|r| !opts.ignore_rules.iter().any(|i| i == r.id)).collect();
@@ -102,6 +114,10 @@ pub fn analyze_with_evidence(set: &ChangeSet, opts: &Options, usage: Option<(&dy
             });
         }
     }
+
+    findings.extend(network::check(set, reader).into_iter().filter(|f| {
+        !opts.ignore_rules.iter().any(|i| i == f.rule) && !opts.ignore_addresses.iter().any(|p| address_matches(&f.address, p))
+    }));
 
     let evidence = usage.map(|(source, days)| evidence::enrich(&mut findings, source, days));
     let mut report = Report {

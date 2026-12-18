@@ -145,3 +145,27 @@ fn cli_retries_without_unsupported_aggregation() {
     assert!(text.contains("IN USE: 42 API requests in the last 7 days"), "{text}");
     assert_eq!(seen.lock().unwrap().len(), 2, "one rejected request, one retry");
 }
+
+#[test]
+fn cli_reads_dns_setup_outside_the_deployment() {
+    let (endpoint, seen) = mock_azure_monitor(|path| {
+        let p = path.split('?').next().unwrap_or_default();
+        let hub_vnet = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-hub/providers/Microsoft.Network/virtualNetworks/vnet-hub";
+        match p {
+            _ if p.ends_with("privatelink.documents.azure.com") => (200, r#"{"name":"privatelink.documents.azure.com"}"#.into()),
+            _ if p.ends_with("privatelink.documents.azure.com/virtualNetworkLinks") => {
+                (200, format!(r#"{{"value":[{{"properties":{{"virtualNetwork":{{"id":"{hub_vnet}"}}}}}}]}}"#))
+            }
+            _ if p.ends_with("pe-old/privateDnsZoneGroups") => (403, r#"{"error":{"code":"AuthorizationFailed","message":"no access"}}"#.into()),
+            _ => (404, r#"{"error":{"code":"NotFound","message":"not found"}}"#.into()),
+        }
+    });
+    let (ok, text, stderr) = run_with_mock("whatif_network.json", &endpoint, &[]);
+    assert!(ok, "{text}\n{stderr}");
+    assert!(text.contains("pe-cosmos") && text.contains("VNet vnet-app uses Azure-provided DNS, but private DNS zone privatelink.documents.azure.com"), "{text}");
+    assert!(text.contains("private DNS zone privatelink.mongo.cosmos.azure.com") && text.contains("does not exist"), "{text}");
+    // No access is reported on stderr and treated as unknown, never as a finding.
+    assert!(!text.contains("pe-old"), "{text}");
+    assert!(stderr.contains("could not read") && stderr.contains("HTTP 403"), "{stderr}");
+    assert!(seen.lock().unwrap().iter().all(|r| r.contains("api-version=")));
+}
